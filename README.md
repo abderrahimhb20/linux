@@ -1,143 +1,177 @@
-Oui, tu peux faire ce TP sur **Ubuntu 20.04 LTS** sans problème — les outils utilisés (PAM, AppArmor, AIDE, Lynis) sont tous compatibles avec Ubuntu 20.04, avec quelques petites différences mineures.
-
-Voici le TP complet étape par étape :
+J'ai extrait tout le contenu du TP. Voici le guide complet **étape par étape** de l'**Activité 1 – Durcissement d'un Linux** (Ubuntu 18.04 LTS) :
 
 ---
 
-# TP — Durcissement Linux sur Ubuntu 20.04
+# 🛡️ ACTIVITÉ 1 — Application des règles de durcissement d'un Linux
 
-## PARTIE 1 — PAM & pwquality
+> **Environnement requis :** VM Ubuntu 18.04 LTS (VirtualBox recommandé)  
+> **Durée :** 7 heures
 
-### Étape 1 : Installer libpam-pwquality
+---
+
+## 📌 ÉTAPE 1 — PAM : Gestion de la qualité des mots de passe (pwquality)
+
+### Exercice 1.1 — Installer pwquality
+
+PAM (Pluggable Authentication Modules) est le mécanisme d'authentification Linux. Le module **pwquality** impose des règles de complexité des mots de passe.
 
 ```bash
-sudo apt-get update
-sudo apt-get install libpam-pwquality -y
+sudo apt-get install libpam-pwquality
 ```
 
-Vérifier que le module est bien ajouté dans `/etc/pam.d/common-password` :
+Une fois installé, il ajoute automatiquement une entrée dans `/etc/pam.d/common-password`. La ligne ajoutée ressemble à :
 
-```bash
-grep pwquality /etc/pam.d/common-password
-```
-
-Tu dois voir une ligne comme :
 ```
 password requisite pam_pwquality.so retry=3
 ```
 
+**Explication des paramètres PAM courants :**
+
+| Directive | Signification |
+|-----------|---------------|
+| `pam_securetty.so` | Vérifie que root ne se connecte que depuis un TTY listé dans `/etc/securetty` |
+| `pam_unix.so shadow nullok` | Vérifie le mot de passe via `/etc/passwd` et `/etc/shadow` |
+| `pam_nologin.so` | Bloque toute connexion non-root si `/etc/nologin` existe |
+| `pam_cracklib.so retry=3` | Vérifie que le nouveau mot de passe n'est pas dans un dictionnaire |
+| `requisite` | Si ce module échoue → arrêt immédiat, échec retourné |
+
 ---
 
-### Étape 2 : Configurer la politique de mots de passe
+### Exercice 1.2 — Imposer une politique de mot de passe forte
 
-Édite le fichier de config :
+Modifier le fichier `/etc/security/pwquality.conf` pour imposer :
+- Minimum **9 caractères**
+- Au moins **1 majuscule**, **1 minuscule**, **1 chiffre**, **1 caractère spécial**
 
 ```bash
 sudo nano /etc/security/pwquality.conf
 ```
 
-Ajoute / décommente ces lignes pour imposer :
-- Minimum 9 caractères
-- Au moins 1 majuscule, 1 minuscule, 1 chiffre, 1 caractère spécial
+Décommenter et modifier les lignes suivantes :
 
-```
+```ini
 minlen = 9
-dcredit = -1
-ucredit = -1
-lcredit = -1
-ocredit = -1
+ucredit = -1      # au moins 1 majuscule
+lcredit = -1      # au moins 1 minuscule
+dcredit = -1      # au moins 1 chiffre
+ocredit = -1      # au moins 1 caractère spécial
 ```
 
-Sauvegarde avec `Ctrl+O` puis `Ctrl+X`.
-
-**Test :** essaie de changer le mot de passe d'un utilisateur :
-```bash
-passwd tonuser
-```
-Un mot de passe trop simple sera refusé.
+> **Note :** Les valeurs négatives signifient « au moins N caractères de ce type ».
 
 ---
 
-## PARTIE 2 — AppArmor
+## 📌 ÉTAPE 2 — AppArmor : Contrôle d'accès obligatoire (MAC)
 
-### Étape 1 : Installer les outils AppArmor
+AppArmor est un système de contrôle d'accès qui restreint les actions d'un programme via des profils.
+
+### Exercice 2.1 — Installer AppArmor
 
 ```bash
-sudo apt-get install apparmor apparmor-profiles apparmor-utils -y
+sudo apt install apparmor-profiles
+sudo apt install apparmor-utils
 ```
 
-Vérifier que AppArmor est actif :
+### Exercice 2.2 — Bloquer `ls` sur un répertoire `/aa-test`
+
+**Objectif :** Créer un profil AppArmor qui interdit de lister le contenu de `/aa-test` avec `ls`.
+
+**Étape a — Créer le répertoire de test :**
 ```bash
-sudo aa-status
+mkdir /aa-test
 ```
 
----
-
-### Étape 2 : Créer un profil pour restreindre `ls`
-
-Copier le binaire `ls` dans un dossier de test :
+**Étape b — Créer une copie de `ls` (car aa-genprof refuse de profiler directement `ls`) :**
 ```bash
-cp /bin/ls ~/ls
-mkdir ~/aa-test
+cp /bin/ls /root/ls
 ```
 
-Créer un profil avec `aa-genprof` :
+**Étape c — Vérifier que la copie fonctionne normalement :**
+```bash
+/root/ls /aa-test
+# → doit lister le contenu (vide pour l'instant)
+```
+
+**Étape d — Lancer la génération du profil AppArmor :**
 ```bash
 sudo aa-genprof /root/ls
 ```
 
-Dans un **autre terminal**, lance :
+Dans un **second terminal**, exécuter :
 ```bash
-/root/ls /root/aa-test/
+/root/ls /aa-test
 ```
 
-Reviens sur le premier terminal, appuie sur **S** pour scanner les logs, puis choisis **D (Deny)** pour refuser l'accès au répertoire `/root/aa-test/`. Sauvegarde avec **(S)ave**.
+**Étape e — Dans le terminal d'aa-genprof :**
+- Appuyer sur `S` (Scan)
+- Pour l'action détectée → choisir `(D)eny`
+- Sauvegarder avec `(S)ave changes`
+- Terminer avec `(F)inish`
+
+**Étape f — Tester le blocage :**
+```bash
+/root/ls /aa-test
+# → Résultat attendu : "Permission denied"
+```
 
 ---
 
-### Étape 3 : Tester le profil
+## 📌 ÉTAPE 3 — AIDE : Contrôle d'intégrité (HIDS)
+
+**AIDE** (Advanced Intrusion Detection Environment) est un HIDS qui surveille l'intégrité des fichiers système.
+
+### Questions préliminaires (à connaître)
+
+| Question | Réponse |
+|----------|---------|
+| 3 logiciels de contrôle d'intégrité | **AIDE**, **Tripwire**, **Samhain** |
+| Autre fonction d'un HIDS | Surveiller le trafic réseau entrant/sortant et les processus en cours |
+| Éléments surveillés | Processus, connexions, fichiers système critiques |
+
+### Exercice 3.1 — Installer AIDE
 
 ```bash
-/root/ls /root/aa-test/
-```
-
-Tu dois obtenir : `Permission denied` ✅
-
----
-
-## PARTIE 3 — AIDE (HIDS)
-
-### Étape 1 : Installer AIDE
-
-```bash
-sudo apt-get install aide -y
+sudo apt install aide
 ```
 
 Vérifier la version :
 ```bash
-aide -v
+aide --version
 ```
 
----
+### Exercice 3.2 — Configurer AIDE (`aide.conf`)
 
-### Étape 2 : Configurer aide.conf
+Éditer `/etc/aide/aide.conf` pour surveiller les répertoires suivants selon les niveaux demandés :
 
-Copie le fichier de config auto-généré :
 ```bash
-sudo cp /var/lib/aide/aide.conf.autogenerated /etc/aide/aide.conf
+sudo nano /etc/aide/aide.conf
 ```
 
-Édite `/etc/aide/aide.conf` et assure-toi que ces chemins sont surveillés :
-```
-/etc        p+i+u+g+n+acl+selinux+xattrs+sha256
-/var/{lib,www,log}  p+i+u+g
-/{usr,}/{s,}bin,lib*  p+i+u+g+sha256
-/root/*,/home/*   p+i+u+g
+Ajouter les règles suivantes :
+
+```ini
+# /etc : données + droits + owner/group + ctime + mtime (pas de création/suppression)
+/etc  CONTENT_EX+p+u+g+acl+xattrs
+
+# /var/{lib,www,log} : droits + owner/group seulement
+/var/lib  p+u+g
+/var/www  p+u+g
+/var/log  p+u+g
+
+# /usr/bin, /usr/sbin, /bin, /sbin, /lib* : données + droits + owner/group + ctime + mtime
+/usr/bin  CONTENT_EX+p+u+g
+/usr/sbin CONTENT_EX+p+u+g
+/bin      CONTENT_EX+p+u+g
+/sbin     CONTENT_EX+p+u+g
+
+# /root/* et /home/* : owner/group seulement
+/root     u+g
+/home     u+g
 ```
 
----
+> Les sommes de contrôle utilisées sont **md5** et **sha256**.
 
-### Étape 3 : Initialiser la base de données
+### Exercice 3.3 — Initialiser la base de données
 
 ```bash
 sudo aideinit
@@ -146,110 +180,106 @@ sudo update-aide.conf
 sudo cp /var/lib/aide/aide.conf.autogenerated /etc/aide/aide.conf
 ```
 
----
+### Exercice 3.4 — Script CRON (vérification toutes les 10 minutes)
 
-### Étape 4 : Tester la détection d'intégrité
-
-Crée des fichiers de test :
-```bash
-mkdir /root/aide-test
-touch /root/aide-test/test1
-touch /root/aide-test/test2
-```
-
-Lance un check :
-```bash
-sudo aide -c /etc/aide/aide.conf --check
-```
-
-Les nouveaux répertoires doivent être détectés. ✅
-
----
-
-### Étape 5 : Automatiser avec cron
-
-Ajoute un script dans `/etc/cron.d/aide` :
+Créer le fichier `/etc/cron.d/aide` :
 ```bash
 sudo nano /etc/cron.d/aide
 ```
 
-Contenu :
+Contenu du script :
+```cron
+*/10 * * * * root /usr/bin/aide -c /etc/aide/aide.conf --check >> /var/log/aide/aide.log 2>&1
 ```
-*/10 * * * * root /usr/bin/aide --check -c /etc/aide/aide.conf
-```
 
----
-
-## PARTIE 4 — Lynis
-
-### Étape 1 : Installer Lynis
+### Exercice 3.5 — Test de fonctionnement
 
 ```bash
-sudo apt-get install lynis -y
+mkdir /root/aide-test
+touch /root/aide-test/test1
+touch /root/aide-test/test2
+sudo aide -c /etc/aide/aide.conf --check
+# → AIDE détecte les nouveaux fichiers créés
 ```
+
+### Questions subsidiaires
+
+**Q9 — Que se passe-t-il si on modifie `/etc/resolv.conf` ?**
+AIDE détecte la modification et génère une alerte car ce fichier est sous surveillance (ctime/mtime/contenu changés).
+
+**Q10 — Modes d'avertissement d'AIDE ?**
+AIDE peut alerter via : logs système, email (avec une configuration cron + sendmail), ou fichier de rapport dédié.
 
 ---
 
-### Étape 2 : Lancer un audit
+## 📌 ÉTAPE 4 — Lynis : Audit de sécurité automatisé
+
+**Lynis** est un outil d'audit qui analyse la conformité du système avec les bonnes pratiques de sécurité.
+
+### Exercice 4.1 — Installer Lynis
+
+```bash
+sudo apt install lynis
+```
+
+### Exercice 4.2 — Lancer un audit avec le profil par défaut
 
 ```bash
 sudo lynis audit system
 ```
 
-Lynis va analyser : PAM, SSH, comptes utilisateurs, binaires système, etc.
+L'outil analyse le système et affiche un **score de durcissement (Hardening Index)** avec des recommandations.
 
----
+### Exercice 4.3 — Installer OpenSSH et relancer l'audit
 
-### Étape 3 : Installer OpenSSH et durcir la config
-
-Si OpenSSH n'est pas installé :
 ```bash
-sudo apt-get install openssh-server -y
+sudo apt install openssh-server
+sudo systemctl start ssh
+sudo systemctl enable ssh
+sudo lynis audit system
 ```
 
-Édite la config SSH :
+Lynis détectera maintenant la présence du serveur SSH et vérifiera sa configuration.
+
+### Exercice 4.4 — Désactiver la connexion root via SSH
+
+Selon les recommandations **ANSSI**, la connexion root en SSH doit être désactivée.
+
+**Modifier la configuration SSH :**
 ```bash
 sudo nano /etc/ssh/sshd_config
 ```
 
-Modifie / ajoute ces lignes (recommandations ANSSI) :
-```
+Trouver la ligne et la modifier :
+```ini
+# Avant :
+#PermitRootLogin prohibit-password
+
+# Après :
 PermitRootLogin no
-StrictModes yes
-MaxAuthTries 6
-MaxSessions 10
-LoginGraceTime 2m
 ```
 
-Redémarre SSH :
+Redémarrer SSH :
 ```bash
-sudo systemctl restart sshd
+sudo systemctl restart ssh
 ```
 
----
-
-### Étape 4 : Relancer Lynis et vérifier
-
+**Relancer Lynis pour valider :**
 ```bash
 sudo lynis audit system
 ```
 
-La suggestion `PermitRootLogin` devrait maintenant être résolue ✅
+Lynis affichera maintenant le contrôle `PermitRootLogin` comme **OK** ✅
 
 ---
 
-## Différences Ubuntu 20.04 vs 18.04
+## 🎯 Récapitulatif des outils utilisés
 
-| Point | Ubuntu 18.04 | Ubuntu 20.04 |
-|---|---|---|
-| PAM | identique | identique |
-| AppArmor | 2.12 | 2.13+ |
-| AIDE | 0.16 | 0.16+ |
-| Lynis | 2.6.x | 2.6.x+ |
-| OpenSSH | 7.6 | 8.2 (plus sécurisé par défaut) |
+| Outil | Rôle | Commande principale |
+|-------|------|---------------------|
+| **PAM / pwquality** | Politique de mots de passe | `nano /etc/security/pwquality.conf` |
+| **AppArmor** | Contrôle d'accès obligatoire (MAC) | `aa-genprof /root/ls` |
+| **AIDE** | Contrôle d'intégrité des fichiers | `aideinit` + `aide --check` |
+| **Lynis** | Audit de sécurité global | `lynis audit system` |
 
-Tout est compatible, Ubuntu 20.04 est même mieux car SSH 8.2 désactive déjà certains algos faibles par défaut.
-
----
-
-Tu veux que je détaille une partie spécifique ?
+> 💡 **Conseil du TP :** Ces exercices ne sont qu'une **première étape** de durcissement. Il est recommandé d'explorer le **guide CIS Ubuntu** pour appliquer d'autres règles complémentaires.
